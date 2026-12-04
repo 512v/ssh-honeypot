@@ -6,13 +6,14 @@ import (
 	"fmt"
 	"log"
 	"os/signal"
+	"strconv"
 	"syscall"
 	"time"
 )
 
 func main() {
-	listBanned := flag.Bool("list", false, "list all currently banned IPs from MariaDB")
-	unbanIP := flag.String("unban", "", "unban a specific IP from iptables and delete it from MariaDB")
+	listBanned := flag.Bool("list", false, "list all currently banned IPs from MariaDB with index numbers")
+	unbanArg := flag.String("unban", "", "unban by list index (e.g. 1) or IP address from iptables and MariaDB")
 	flag.Parse()
 
 	cfg := DefaultConfig()
@@ -25,7 +26,7 @@ func main() {
 
 	fw := NewFirewall(cfg.IPTablesChain, cfg.ListenPort)
 
-	// 1. --list 模式：查询并打印 MariaDB 中记录的已封禁 IP 列表
+	// 1. --list 模式：查询并打印带序号的已封禁 IP 列表
 	if *listBanned {
 		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 		defer cancel()
@@ -40,11 +41,12 @@ func main() {
 			return
 		}
 
-		fmt.Printf("%-40s %-26s %-18s %-12s %-18s\n", "IP", "BANNED_AT", "EXPIRES_AT", "AUTH", "LAST_USER")
-		for _, rec := range records {
+		fmt.Printf("%-6s %-40s %-22s %-22s %-12s %-18s\n", "NO.", "IP", "BANNED_AT", "EXPIRES_AT", "AUTH", "LAST_USER")
+		for i, rec := range records {
 			expiresAt := rec.BannedAt.Add(cfg.BanDuration)
 			fmt.Printf(
-				"%-40s %-26s %-26s %-12s %-18s\n",
+				"%-6d %-40s %-22s %-22s %-12s %-18s\n",
+				i+1,
 				rec.IP,
 				rec.BannedAt.Format("2006-01-02 15:04:05"),
 				expiresAt.Format("2006-01-02 15:04:05"),
@@ -55,24 +57,36 @@ func main() {
 		return
 	}
 
-	// 2. --unban <IP> 模式：先解除 iptables 规则，再从 MariaDB 删除记录，避免残留或自动解封冲突
-	if *unbanIP != "" {
-		if err := fw.EnsureChain(); err != nil {
-			log.Fatalf("[FATAL] %v", err)
-		}
-		if err := fw.UnbanIP(*unbanIP); err != nil {
-			log.Fatalf("[FATAL] %v", err)
-		}
-
+	// 2. --unban <序号或IP> 模式：支持按 --list 序号解封，也兼容直接输入 IP
+	if *unbanArg != "" {
 		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 		defer cancel()
 
-		deleted, err := db.DeleteBannedIP(ctx, *unbanIP)
+		targetIP := *unbanArg
+		if idx, err := strconv.Atoi(*unbanArg); err == nil {
+			records, err := db.ListBannedIPs(ctx)
+			if err != nil {
+				log.Fatalf("[FATAL] %v", err)
+			}
+			if idx < 1 || idx > len(records) {
+				log.Fatalf("[FATAL] invalid index %d (valid range: 1..%d)", idx, len(records))
+			}
+			targetIP = records[idx-1].IP
+		}
+
+		if err := fw.EnsureChain(); err != nil {
+			log.Fatalf("[FATAL] %v", err)
+		}
+		if err := fw.UnbanIP(targetIP); err != nil {
+			log.Fatalf("[FATAL] %v", err)
+		}
+
+		deleted, err := db.DeleteBannedIP(ctx, targetIP)
 		if err != nil {
 			log.Fatalf("[FATAL] %v", err)
 		}
 
-		fmt.Printf("Unbanned %s (iptables rule removed, DB rows deleted: %d).\n", *unbanIP, deleted)
+		fmt.Printf("Unbanned %s (iptables rule removed, DB rows deleted: %d).\n", targetIP, deleted)
 		return
 	}
 
