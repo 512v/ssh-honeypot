@@ -1,4 +1,4 @@
-# 一、 完整需求
+# 一、 需求介绍
 
 ## 1. 基础配置与环境
 
@@ -54,7 +54,7 @@
 
 ---
 
-# 二、 完整优化项复述
+# 二、 完整工作
 
 1. **每 1 小时后台协程定时清理**：完全由 Go 后台定时协程（`time.Ticker`，每 1 小时一次）扫描数据库并清理超过 24 小时的封禁记录，内存占用极低，且与主连接响应逻辑彻底解耦。
 2. **`iptables` 使用独立链**：不直接向系统默认链混杂规则，而是为蜜罐创建独立链管理封禁与解封规则，隔离性更好、清理更安全。
@@ -62,7 +62,7 @@
 4. **处理数据库与 `iptables` 写入顺序的短暂不一致**：在封禁动作中对 `iptables` 调用加互斥锁，并采用“先执行 `iptables` 添加规则、成功后再写入数据库（若 `iptables` 失败则不写库）”的顺序，杜绝并发竞态导致的“库里有但防火墙没封”或“防火墙封了但库里没记录”的状态不一致。
 
 ---
-# 准备工作
+# 三、准备工作
 ## 1. MariaDB 数据库与表结构创建
 ```mysql
 -- 1. 创建数据库与专用账号（请按需修改密码和主机限制）
@@ -127,3 +127,13 @@ iptables -N SSH_HONEYPOT
 iptables -C INPUT -p tcp --dport 22 -j SSH_HONEYPOT 2>/dev/null || \
     iptables -I INPUT -p tcp --dport 22 -j SSH_HONEYPOT
 ```
+# 四、使用
+1.配置数据库信息，以及在服务端创建合适的用户、库、表，按以上Mysql语句创建
+```mysql
+		DBHost: "127.0.0.1",
+		DBPort: 3306,
+		DBUser: "honeypot",
+		DBPass: "ChangeMe_StrongPass123!",
+		DBName: "ssh_honeypot",
+```
+2.编译后，输入./ssh-honeypot便可运行
