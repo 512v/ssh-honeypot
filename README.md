@@ -43,7 +43,7 @@
 * 密码认证（`password`）：显示 `PASS="..."`，不显示 `KEY=`。
 * 密钥认证（`publickey`）：显示 `KEY="..."`（仅保留密钥内容/指纹的后 10 位），不显示 `PASS=`。
 
-# `attacker-ssh.log` 样式预览
+## `attacker-ssh.log` 样式预览
 
 ```text
 [2026-12-04 13:05:12] [IP=185.220.101.42:54812] [AUTH=password] [USER="root"] [PASS="123456"]
@@ -126,3 +126,40 @@ iptables -N SSH_HONEYPOT
 iptables -C INPUT -p tcp --dport 22 -j SSH_HONEYPOT 2>/dev/null || \
     iptables -I INPUT -p tcp --dport 22 -j SSH_HONEYPOT
 ```
+
+## 4.建议编写顺序（按依赖层级从底层到上层）
+
+1. **`go.mod` & `go.sum**`
+* 先声明模块名（如 `ssh-honeypot`）和依赖（`golang.org/x/crypto`、`[github.com/go-sql-driver/mysql](https://github.com/go-sql-driver/mysql)`），让 VS Code 和 `gopls` 正常解析类型与包。
+
+
+2. **`config.go`**
+* 放置程序头部的核心配置项（监听端口默认 `22`、日志目录路径、MariaDB 连接参数、封禁时长 `24h`、后台清理周期 `1h`、独立链名等），供其他模块引用。
+
+
+3. **`logger.go`**
+* 实现 `attacker-ssh.log` 的写入逻辑（精确到秒的时间、`[]` 包裹、无 `|`、密码/密钥互斥、密钥取后 10 位、控制字符转义），属于无外部强依赖的基础组件。
+
+
+4. **`firewall.go`**
+* 封装 `SSH_HONEYPOT` 独立链初始化、加锁执行 `iptables` 封禁/解封命令（配合“先墙后库”顺序），独立于业务与数据库。
+
+
+5. **`db.go`**
+* 封装 MariaDB 连接池、插入/更新封禁记录（含到期重连刷新时间）、查询已封禁列表（供 `--list` 使用）、删除指定 IP（供 `--unban` 使用）以及查询/清理超 24 小时记录。
+
+
+6. **`honeypot.go`**
+* 组合 `config`、`logger`、`firewall`、`db`，实现 SSH 监听、连接超时控制、过滤扫描/非 SSH 噪音、密码与密钥统一拒绝、触发日志与“先墙后库”封禁。
+
+
+7. **`main.go`**
+* 组装 CLI 参数解析（默认守护运行、`--list`、`--unban <IP>`）、启动 1 小时 `time.Ticker` 过期清理协程、优雅退出信号处理。
+
+
+8. **`scripts/init_iptables.sh` & `README.md**`
+* `init_iptables.sh` 放独立链初始化与状态检查辅助脚本；`README.md` 补充建表 SQL 与运行说明。
+
+
+
+按这个顺序写，每写完一个文件都能清晰看到它被谁调用，不容易卡类型或循环依赖。确定后就可以从第 1 步开始写起。
