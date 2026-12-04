@@ -128,12 +128,12 @@ iptables -C INPUT -p tcp --dport 22 -j SSH_HONEYPOT 2>/dev/null || \
     iptables -I INPUT -p tcp --dport 22 -j SSH_HONEYPOT
 ```
 # 四、使用
-1.配置数据库信息，以及在服务端创建合适的用户、库、表，按以上Mysql语句创建
+1.配置数据库信息，在文件config.go，以及在服务端创建合适的用户、库、表，按以上Mysql语句创建
 ```mysql
-		DBHost: "127.0.0.1",
-		DBPort: 3306,
-		DBUser: "honeypot",
-		DBPass: "ChangeMe_StrongPass123!",
-		DBName: "ssh_honeypot",
+DBHost: "127.0.0.1",
+DBPort: 3306,
+DBUser: "honeypot",
+DBPass: "ChangeMe_StrongPass123!",
+DBName: "ssh_honeypot",
 ```
 2.编译后，输入./ssh-honeypot便可运行
