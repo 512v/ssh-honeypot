@@ -94,7 +94,7 @@ CREATE TABLE IF NOT EXISTS banned_ips (
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='当前处于 24 小时封禁期的攻击者 IP';
 ```
 
-## 2. o 项目目录结构（VS Code / Arch Linux）
+## 2. 项目目录结构（VS Code / Arch Linux）
 ```shell
 mkdir -p scripts && touch go.mod go.sum main.go config.go db.go firewall.go honeypot.go logger.go scripts/init_iptables.sh
 ```
